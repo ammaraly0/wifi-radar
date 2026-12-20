@@ -1,0 +1,951 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DrWalls — Wi-Fi CSI Live Radar Dashboard</title>
+  <style>
+    :root {
+      --bg: #0c0f0e;
+      --panel: #141414;
+      --panel-border: #23302b;
+      --accent: #00ff9d;
+      --accent-dim: rgba(0, 255, 157, 0.16);
+      --warn: #ffb020;
+      --alert: #ff4757;
+      --text: #f3e7d7;
+      --muted: #8c9c95;
+      --mono: "JetBrains Mono", "Fira Code", Consolas, monospace;
+      --sans: "Segoe UI", system-ui, -apple-system, sans-serif;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: radial-gradient(circle at 50% 0%, #10201a 0%, var(--bg) 60%);
+      color: var(--text);
+      font-family: var(--sans);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow-x: hidden;
+    }
+
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 22px;
+      border-bottom: 1px solid var(--panel-border);
+      background: rgba(16, 20, 18, 0.9);
+      backdrop-filter: blur(8px);
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: var(--muted);
+      box-shadow: 0 0 8px rgba(140, 156, 149, 0.4);
+      transition: all 0.25s ease;
+    }
+
+    .brand-dot.connected {
+      background: var(--accent);
+      box-shadow: 0 0 12px var(--accent);
+    }
+
+    .brand-dot.sim {
+      background: var(--warn);
+      box-shadow: 0 0 12px var(--warn);
+    }
+
+    .brand h1 {
+      font-size: 1.1rem;
+      letter-spacing: 0.08em;
+      font-weight: 700;
+    }
+
+    .brand span {
+      display: block;
+      font-size: 0.72rem;
+      color: var(--muted);
+      font-family: var(--mono);
+    }
+
+    .toolbar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    button, select, input[type="text"] {
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      border-radius: 6px;
+      border: 1px solid var(--panel-border);
+      background: #1a1f1d;
+      color: var(--text);
+      padding: 8px 12px;
+      transition: all 0.18s ease;
+    }
+
+    button {
+      cursor: pointer;
+      font-weight: 600;
+    }
+
+    button:hover:not(:disabled) {
+      border-color: var(--accent);
+      background: #1d2a24;
+    }
+
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    button.primary {
+      background: var(--accent-dim);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    button.danger {
+      border-color: rgba(255, 71, 87, 0.45);
+      color: #ff8a95;
+    }
+
+    button.danger:hover:not(:disabled) {
+      background: rgba(255, 71, 87, 0.15);
+      border-color: var(--alert);
+    }
+
+    button.recording {
+      background: rgba(255, 71, 87, 0.22);
+      border-color: var(--alert);
+      color: #ffd1d6;
+      animation: pulse 1.2s infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(255, 71, 87, 0.45); }
+      50% { box-shadow: 0 0 0 6px rgba(255, 71, 87, 0); }
+    }
+
+    main {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1.55fr 1fr;
+      gap: 16px;
+      padding: 16px 22px 22px;
+      max-width: 1440px;
+      width: 100%;
+      margin: 0 auto;
+    }
+
+    @media (max-width: 980px) {
+      main { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--panel-border);
+      border-radius: 10px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      color: var(--muted);
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+    }
+
+    .status-pill {
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      font-family: var(--mono);
+      border: 1px solid var(--panel-border);
+      color: var(--muted);
+    }
+
+    .status-pill.static {
+      border-color: rgba(0, 255, 157, 0.35);
+      color: var(--accent);
+      background: rgba(0, 255, 157, 0.08);
+    }
+
+    .status-pill.motion {
+      border-color: rgba(255, 71, 87, 0.7);
+      color: #ff6b78;
+      background: rgba(255, 71, 87, 0.16);
+      box-shadow: 0 0 12px rgba(255, 71, 87, 0.3);
+    }
+
+    .radar-wrap {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 10;
+      min-height: 300px;
+      background: radial-gradient(circle at center, #0e1a15 0%, #070a09 75%);
+      border: 1px solid #1e2d27;
+      border-radius: 8px;
+      overflow: hidden;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    .hud-overlay {
+      position: absolute;
+      top: 10px;
+      left: 12px;
+      right: 12px;
+      display: flex;
+      justify-content: space-between;
+      pointer-events: none;
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      color: rgba(0, 255, 157, 0.75);
+    }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+    }
+
+    @media (max-width: 600px) {
+      .stats-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+
+    .stat {
+      background: #101412;
+      border: 1px solid #1f2a25;
+      border-radius: 7px;
+      padding: 10px 12px;
+    }
+
+    .stat .label {
+      font-size: 0.68rem;
+      color: var(--muted);
+      font-family: var(--mono);
+      margin-bottom: 4px;
+    }
+
+    .stat .val {
+      font-size: 1.15rem;
+      font-weight: 700;
+      font-family: var(--mono);
+      color: var(--text);
+    }
+
+    .chart-wrap {
+      width: 100%;
+      height: 120px;
+      background: #0d1110;
+      border: 1px solid #1e2a25;
+      border-radius: 6px;
+      overflow: hidden;
+    }
+
+    .control-group {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .control-row {
+      display: flex;
+      justify-content: space-between;
+      font-family: var(--mono);
+      font-size: 0.76rem;
+    }
+
+    .control-row span:last-child {
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    .btn-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .cmd-row {
+      display: flex;
+      gap: 8px;
+    }
+
+    .cmd-row input {
+      flex: 1;
+    }
+
+    .console {
+      background: #090c0b;
+      border: 1px solid #1e2924;
+      border-radius: 6px;
+      padding: 10px;
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      line-height: 1.45;
+      height: 185px;
+      overflow-y: auto;
+      color: #b8c9c2;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .log-tx { color: var(--warn); }
+    .log-err { color: #ff7b86; }
+    .log-sys { color: var(--accent); }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="brand-dot" id="connDot"></div>
+      <div>
+        <h1>DRWALLS // CSI RADAR</h1>
+        <span id="connSub">Web Serial · 921600 baud · Disconnected</span>
+      </div>
+    </div>
+    <div class="toolbar">
+      <select id="baudSelect" title="Baud Rate">
+        <option value="921600" selected>921600 baud</option>
+        <option value="115200">115200 baud</option>
+      </select>
+      <button id="btnConnect" class="primary">Connect ESP32</button>
+      <button id="btnDisconnect" disabled>Disconnect</button>
+      <button id="btnSim">Demo Mode</button>
+      <button id="btnRec">● Record CSV</button>
+      <button id="btnExport" disabled>Export CSV (0)</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- Left Column: Organic RF Halo + Stats + Chart -->
+    <section class="card">
+      <div class="card-header">
+        <span>Organic RF Halo — Fresnel Zone Interference</span>
+        <span class="status-pill" id="motionPill">STANDBY</span>
+      </div>
+
+      <div class="radar-wrap">
+        <canvas id="radarCanvas"></canvas>
+        <div class="hud-overlay">
+          <span id="hudLeft">SCALE: 0.00 – 2.50 | EMA α=0.25</span>
+          <span id="hudRight">PKT: 0 | HOLD: 1500ms</span>
+        </div>
+      </div>
+
+      <div class="stats-grid">
+        <div class="stat">
+          <div class="label">RAW JITTER</div>
+          <div class="val" id="valRaw">0.000</div>
+        </div>
+        <div class="stat">
+          <div class="label">EMA JITTER</div>
+          <div class="val" id="valEma" style="color: var(--accent);">0.000</div>
+        </div>
+        <div class="stat">
+          <div class="label">THRESHOLD</div>
+          <div class="val" id="valThresh" style="color: var(--warn);">0.450</div>
+        </div>
+        <div class="stat">
+          <div class="label">MOTION EVENTS</div>
+          <div class="val" id="valEvents">0</div>
+        </div>
+      </div>
+
+      <div class="card-header" style="margin-top: 2px;">
+        <span>Jitter Time-Series (Last 180 Samples)</span>
+        <span id="motionTimer" style="color: var(--muted);">HOLD: 0ms</span>
+      </div>
+      <div class="chart-wrap">
+        <canvas id="chartCanvas"></canvas>
+      </div>
+    </section>
+
+    <!-- Right Column: Controls + HMSCMD + Serial Console -->
+    <section class="card">
+      <div class="card-header">
+        <span>Calibration &amp; HMSCMD Controls</span>
+        <span>ESP32 CSI</span>
+      </div>
+
+      <div class="control-group">
+        <div class="control-row">
+          <span>Sensitivity (Motion Threshold)</span>
+          <span id="lblSens">0.45</span>
+        </div>
+        <input type="range" id="rngSens" min="0.05" max="2.00" step="0.01" value="0.45" />
+      </div>
+
+      <div class="control-group">
+        <div class="control-row">
+          <span>Hold Time (ms)</span>
+          <span id="lblHold">1500 ms</span>
+        </div>
+        <input type="range" id="rngHold" min="200" max="5000" step="100" value="1500" />
+      </div>
+
+      <div class="control-group">
+        <div class="control-row">
+          <span>Halo Max Scale</span>
+          <span id="lblScale">2.50</span>
+        </div>
+        <input type="range" id="rngScale" min="0.50" max="5.00" step="0.10" value="2.50" />
+      </div>
+
+      <div class="control-group">
+        <div class="control-row">
+          <span>EMA Smoothing (α)</span>
+          <span id="lblEma">0.25</span>
+        </div>
+        <input type="range" id="rngEma" min="0.05" max="0.95" step="0.05" value="0.25" />
+      </div>
+
+      <div class="btn-row">
+        <button id="btnApplySens" class="primary">Apply Sensitivity</button>
+        <button id="btnResetBase" class="danger">RESET_BASELINE</button>
+        <button id="btnGetCfg">GET_CFG AP</button>
+        <button id="btnClearLog">Clear Console</button>
+      </div>
+
+      <div class="cmd-row">
+        <input type="text" id="cmdInput" placeholder="HMSCMD GET_CFG AP" />
+        <button id="btnSendCmd">Send</button>
+      </div>
+
+      <div class="card-header" style="margin-top: 2px;">
+        <span>Serial Monitor Log</span>
+        <span id="logCount">0 lines</span>
+      </div>
+      <div class="console" id="consoleLog"></div>
+    </section>
+  </main>
+
+  <script>
+    // --- State ---
+    let port = null;
+    let reader = null;
+    let writer = null;
+    let keepReading = false;
+    let simTimer = null;
+
+    let sensitivity = 0.45;
+    let holdTimeMs = 1500;
+    let maxScale = 2.50;
+    let emaAlpha = 0.25;
+
+    let rawJitter = 0;
+    let emaJitter = 0;
+    let lastMotionTs = 0;
+    let isMotionActive = false;
+    let motionEvents = 0;
+    let packetCount = 0;
+    let logLines = 0;
+
+    const history = [];
+    const MAX_HISTORY = 180;
+
+    let isRecording = false;
+    let csvRows = [];
+
+    // --- DOM Elements ---
+    const connDot = document.getElementById('connDot');
+    const connSub = document.getElementById('connSub');
+    const baudSelect = document.getElementById('baudSelect');
+    const btnConnect = document.getElementById('btnConnect');
+    const btnDisconnect = document.getElementById('btnDisconnect');
+    const btnSim = document.getElementById('btnSim');
+    const btnRec = document.getElementById('btnRec');
+    const btnExport = document.getElementById('btnExport');
+    const motionPill = document.getElementById('motionPill');
+    const motionTimer = document.getElementById('motionTimer');
+    const hudLeft = document.getElementById('hudLeft');
+    const hudRight = document.getElementById('hudRight');
+    const valRaw = document.getElementById('valRaw');
+    const valEma = document.getElementById('valEma');
+    const valThresh = document.getElementById('valThresh');
+    const valEvents = document.getElementById('valEvents');
+    const consoleLog = document.getElementById('consoleLog');
+    const logCount = document.getElementById('logCount');
+
+    const rngSens = document.getElementById('rngSens');
+    const rngHold = document.getElementById('rngHold');
+    const rngScale = document.getElementById('rngScale');
+    const rngEma = document.getElementById('rngEma');
+    const lblSens = document.getElementById('lblSens');
+    const lblHold = document.getElementById('lblHold');
+    const lblScale = document.getElementById('lblScale');
+    const lblEma = document.getElementById('lblEma');
+
+    // --- Canvases ---
+    const radarCanvas = document.getElementById('radarCanvas');
+    const rCtx = radarCanvas.getContext('2d');
+    const chartCanvas = document.getElementById('chartCanvas');
+    const cCtx = chartCanvas.getContext('2d');
+
+    function resizeCanvases() {
+      const dpr = window.devicePixelRatio || 1;
+      for (const cv of [radarCanvas, chartCanvas]) {
+        const rect = cv.getBoundingClientRect();
+        cv.width = Math.max(1, Math.floor(rect.width * dpr));
+        cv.height = Math.max(1, Math.floor(rect.height * dpr));
+        cv.getContext('2d').setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+    }
+    window.addEventListener('resize', resizeCanvases);
+    resizeCanvases();
+
+    // --- Logging ---
+    function appendLog(msg, cls = '') {
+      const now = new Date().toLocaleTimeString('en-GB', { hour12: false });
+      const line = document.createElement('div');
+      if (cls) line.className = cls;
+      line.textContent = `[${now}] ${msg}`;
+      consoleLog.appendChild(line);
+      logLines++;
+      while (consoleLog.childNodes.length > 180) {
+        consoleLog.removeChild(consoleLog.firstChild);
+      }
+      consoleLog.scrollTop = consoleLog.scrollHeight;
+      logCount.textContent = `${logLines} lines`;
+    }
+
+    // --- Data Ingestion ---
+    function processSample(jitter, explicitMotion = null) {
+      packetCount++;
+      rawJitter = Math.max(0, Number(jitter) || 0);
+      emaJitter = emaAlpha * rawJitter + (1 - emaAlpha) * emaJitter;
+
+      const now = performance.now();
+      const triggered = explicitMotion !== null ? explicitMotion : (emaJitter >= sensitivity);
+
+      if (triggered) {
+        if (!isMotionActive) {
+          motionEvents++;
+          valEvents.textContent = motionEvents;
+        }
+        lastMotionTs = now;
+        isMotionActive = true;
+      } else if (isMotionActive && (now - lastMotionTs) > holdTimeMs) {
+        isMotionActive = false;
+      }
+
+      history.push({ raw: rawJitter, ema: emaJitter, motion: isMotionActive });
+      if (history.length > MAX_HISTORY) history.shift();
+
+      // Update UI stats
+      valRaw.textContent = rawJitter.toFixed(3);
+      valEma.textContent = emaJitter.toFixed(3);
+      valThresh.textContent = sensitivity.toFixed(3);
+
+      const remainingHold = isMotionActive ? Math.max(0, Math.round(holdTimeMs - (now - lastMotionTs))) : 0;
+      motionTimer.textContent = `HOLD: ${remainingHold}ms`;
+      hudLeft.textContent = `SCALE: 0.00 – ${maxScale.toFixed(2)} | EMA α=${emaAlpha.toFixed(2)}`;
+      hudRight.textContent = `PKT: ${packetCount} | HOLD: ${holdTimeMs}ms`;
+
+      if (isMotionActive) {
+        motionPill.textContent = 'MOTION DETECTED';
+        motionPill.className = 'status-pill motion';
+      } else {
+        motionPill.textContent = 'STATIC';
+        motionPill.className = 'status-pill static';
+      }
+
+      if (isRecording) {
+        csvRows.push([
+          new Date().toISOString(),
+          rawJitter.toFixed(5),
+          emaJitter.toFixed(5),
+          isMotionActive ? 1 : 0,
+          sensitivity.toFixed(2),
+          holdTimeMs
+        ].join(','));
+        btnExport.textContent = `Export CSV (${csvRows.length})`;
+        btnExport.disabled = false;
+      }
+    }
+
+    function parseLine(rawLine) {
+      const line = rawLine.trim();
+      if (!line) return;
+      appendLog(line);
+
+      // Try JSON first
+      if (line.startsWith('{') && line.endsWith('}')) {
+        try {
+          const obj = JSON.parse(line);
+          if (obj.jitter_value !== undefined || obj.jitter !== undefined) {
+            const j = obj.jitter_value ?? obj.jitter;
+            const m = obj.motion_status !== undefined ? Boolean(obj.motion_status) : null;
+            processSample(j, m);
+            return;
+          }
+        } catch (_) {}
+      }
+
+      // Regex fallback for key=value / CSV / log lines
+      const jMatch = line.match(/(?:jitter(?:_value)?|jit)\s*[:=]\s*([0-9]*\.?[0-9]+)/i);
+      const mMatch = line.match(/(?:motion(?:_status)?|mot)\s*[:=]\s*(0|1|true|false|yes|no|motion|static)/i);
+      if (jMatch) {
+        let mVal = null;
+        if (mMatch) {
+          const v = mMatch[1].toLowerCase();
+          mVal = (v === '1' || v === 'true' || v === 'yes' || v === 'motion');
+        }
+        processSample(parseFloat(jMatch[1]), mVal);
+      }
+    }
+
+    // --- Web Serial ---
+    async function connectSerial() {
+      if (!('serial' in navigator)) {
+        alert('Web Serial API is not supported in this browser. Use Google Chrome or Microsoft Edge.');
+        return;
+      }
+      stopDemo();
+      try {
+        const baudRate = parseInt(baudSelect.value, 10);
+        port = await navigator.serial.requestPort();
+        await port.open({ baudRate });
+
+        const textDecoder = new TextDecoderStream();
+        const readableClosed = port.readable.pipeTo(textDecoder.writable);
+        reader = textDecoder.readable.getReader();
+
+        const textEncoder = new TextEncoderStream();
+        textEncoder.readable.pipeTo(port.writable);
+        writer = textEncoder.writable.getWriter();
+
+        keepReading = true;
+        connDot.className = 'brand-dot connected';
+        connSub.textContent = `Web Serial · ${baudRate} baud · Connected`;
+        btnConnect.disabled = true;
+        btnDisconnect.disabled = false;
+        appendLog(`Connected at ${baudRate} baud.`, 'log-sys');
+
+        // Request initial config
+        setTimeout(() => sendCommand('HMSCMD GET_CFG AP'), 350);
+
+        let buffer = '';
+        while (keepReading) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += value;
+          const lines = buffer.split(/\r?\n/);
+          buffer = lines.pop();
+          for (const l of lines) parseLine(l);
+        }
+        await readableClosed.catch(() => {});
+      } catch (err) {
+        appendLog(`Serial error: ${err.message}`, 'log-err');
+        await disconnectSerial();
+      }
+    }
+
+    async function disconnectSerial() {
+      keepReading = false;
+      try { if (reader) { await reader.cancel(); reader.releaseLock(); } } catch (_) {}
+      try { if (writer) { await writer.close(); } } catch (_) {}
+      try { if (port) { await port.close(); } } catch (_) {}
+      reader = null; writer = null; port = null;
+      connDot.className = 'brand-dot';
+      connSub.textContent = `Web Serial · ${baudSelect.value} baud · Disconnected`;
+      btnConnect.disabled = false;
+      btnDisconnect.disabled = true;
+      motionPill.textContent = 'STANDBY';
+      motionPill.className = 'status-pill';
+    }
+
+    async function sendCommand(cmd) {
+      const clean = cmd.trim();
+      if (!clean) return;
+      appendLog(`TX > ${clean}`, 'log-tx');
+      if (writer) {
+        try {
+          await writer.write(clean + '\n');
+        } catch (err) {
+          appendLog(`Write failed: ${err.message}`, 'log-err');
+        }
+      } else {
+        appendLog('(Not connected to hardware — command logged only)', 'log-err');
+      }
+    }
+
+    // --- Demo / Simulation Mode ---
+    function toggleDemo() {
+      if (simTimer) {
+        stopDemo();
+        return;
+      }
+      if (port) disconnectSerial();
+      let t = 0;
+      connDot.className = 'brand-dot sim';
+      connSub.textContent = 'Demo Simulation · 20 Hz';
+      btnSim.textContent = 'Stop Demo';
+      appendLog('Demo Mode started (simulated CSI jitter stream).', 'log-sys');
+
+      simTimer = setInterval(() => {
+        t += 0.14;
+        const baseNoise = 0.08 + Math.random() * 0.14;
+        const wave = Math.sin(t * 0.45) > 0.62 ? (0.45 + Math.random() * 0.95) : 0;
+        const spike = Math.random() > 0.96 ? 1.2 : 0;
+        processSample(baseNoise + wave + spike);
+      }, 50);
+    }
+
+    function stopDemo() {
+      if (simTimer) {
+        clearInterval(simTimer);
+        simTimer = null;
+        btnSim.textContent = 'Demo Mode';
+        if (!port) {
+          connDot.className = 'brand-dot';
+          connSub.textContent = `Web Serial · ${baudSelect.value} baud · Disconnected`;
+        }
+      }
+    }
+
+    // --- CSV Export ---
+    function toggleRecord() {
+      isRecording = !isRecording;
+      if (isRecording) {
+        btnRec.classList.add('recording');
+        btnRec.textContent = '■ Stop Recording';
+        appendLog('CSV recording started.', 'log-sys');
+      } else {
+        btnRec.classList.remove('recording');
+        btnRec.textContent = '● Record CSV';
+        appendLog(`CSV recording stopped (${csvRows.length} rows buffered).`, 'log-sys');
+      }
+    }
+
+    function exportCSV() {
+      if (!csvRows.length) return;
+      const header = 'timestamp,raw_jitter,ema_jitter,motion_status,sensitivity,hold_time_ms\n';
+      const blob = new Blob([header + csvRows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `drwalls_csi_${new Date().toISOString().replace(/[:.]/g, '-')}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      appendLog(`Exported ${csvRows.length} rows to CSV.`, 'log-sys');
+    }
+
+    // --- Control Listeners ---
+    btnConnect.addEventListener('click', connectSerial);
+    btnDisconnect.addEventListener('click', disconnectSerial);
+    btnSim.addEventListener('click', toggleDemo);
+    btnRec.addEventListener('click', toggleRecord);
+    btnExport.addEventListener('click', exportCSV);
+
+    rngSens.addEventListener('input', () => {
+      sensitivity = parseFloat(rngSens.value);
+      lblSens.textContent = sensitivity.toFixed(2);
+      valThresh.textContent = sensitivity.toFixed(3);
+    });
+    rngHold.addEventListener('input', () => {
+      holdTimeMs = parseInt(rngHold.value, 10);
+      lblHold.textContent = `${holdTimeMs} ms`;
+    });
+    rngScale.addEventListener('input', () => {
+      maxScale = parseFloat(rngScale.value);
+      lblScale.textContent = maxScale.toFixed(2);
+    });
+    rngEma.addEventListener('input', () => {
+      emaAlpha = parseFloat(rngEma.value);
+      lblEma.textContent = emaAlpha.toFixed(2);
+    });
+
+    document.getElementById('btnApplySens').addEventListener('click', () => {
+      sendCommand(`HMSCMD SET_CFG AP THRESH ${sensitivity.toFixed(2)}`);
+    });
+    document.getElementById('btnResetBase').addEventListener('click', () => {
+      sendCommand('HMSCMD RESET_BASELINE');
+      emaJitter = 0;
+      motionEvents = 0;
+      valEvents.textContent = '0';
+    });
+    document.getElementById('btnGetCfg').addEventListener('click', () => {
+      sendCommand('HMSCMD GET_CFG AP');
+    });
+    document.getElementById('btnClearLog').addEventListener('click', () => {
+      consoleLog.innerHTML = '';
+      logLines = 0;
+      logCount.textContent = '0 lines';
+    });
+    document.getElementById('btnSendCmd').addEventListener('click', () => {
+      const inp = document.getElementById('cmdInput');
+      sendCommand(inp.value);
+      inp.value = '';
+    });
+    document.getElementById('cmdInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') document.getElementById('btnSendCmd').click();
+    });
+
+    // --- Organic RF Halo + Time-Series Render Loop ---
+    let phase = 0;
+    function render() {
+      phase += 0.032;
+
+      // 1) Radar Canvas
+      const rw = radarCanvas.getBoundingClientRect().width;
+      const rh = radarCanvas.getBoundingClientRect().height;
+      rCtx.clearRect(0, 0, rw, rh);
+
+      const cx = rw / 2;
+      const cy = rh / 2;
+      const maxR = Math.min(rw, rh) * 0.43;
+      const norm = Math.min(1, emaJitter / Math.max(0.1, maxScale));
+
+      // Concentric Fresnel rings & crosshair
+      rCtx.strokeStyle = 'rgba(0, 255, 157, 0.12)';
+      rCtx.lineWidth = 1;
+      for (let i = 1; i <= 4; i++) {
+        rCtx.beginPath();
+        rCtx.arc(cx, cy, (maxR / 4) * i, 0, Math.PI * 2);
+        rCtx.stroke();
+      }
+      rCtx.beginPath();
+      rCtx.moveTo(cx - maxR - 14, cy);
+      rCtx.lineTo(cx + maxR + 14, cy);
+      rCtx.moveTo(cx, cy - maxR - 14);
+      rCtx.lineTo(cx, cy + maxR + 14);
+      rCtx.stroke();
+
+      // Organic layered RF Halo blob
+      const baseColor = isMotionActive ? [255, 71, 87] : [0, 255, 157];
+      const haloR = 26 + norm * (maxR - 26);
+
+      for (let layer = 3; layer >= 1; layer--) {
+        const layerScale = 0.6 + layer * 0.22;
+        const alpha = isMotionActive ? (0.14 / layer + 0.08) : (0.12 / layer + 0.04);
+        rCtx.beginPath();
+        const steps = 64;
+        for (let i = 0; i <= steps; i++) {
+          const ang = (i / steps) * Math.PI * 2;
+          const wobble =
+            Math.sin(ang * 3 + phase * (1.2 + layer * 0.25)) * (4 + norm * 16) +
+            Math.cos(ang * 5 - phase * 1.8) * (2 + norm * 10);
+          const rad = Math.max(8, haloR * layerScale + wobble);
+          const x = cx + Math.cos(ang) * rad;
+          const y = cy + Math.sin(ang) * rad;
+          if (i === 0) rCtx.moveTo(x, y);
+          else rCtx.lineTo(x, y);
+        }
+        rCtx.closePath();
+        rCtx.fillStyle = `rgba(${baseColor[0]}, ${baseColor[1]}, ${baseColor[2]}, ${alpha})`;
+        rCtx.fill();
+        if (layer === 2) {
+          rCtx.strokeStyle = `rgba(${baseColor[0]}, ${baseColor[1]}, ${baseColor[2]}, 0.65)`;
+          rCtx.lineWidth = 1.5;
+          rCtx.stroke();
+        }
+      }
+
+      // Threshold ring
+      const thNorm = Math.min(1, sensitivity / Math.max(0.1, maxScale));
+      const thR = 26 + thNorm * (maxR - 26);
+      rCtx.setLineDash([5, 5]);
+      rCtx.strokeStyle = 'rgba(255, 176, 32, 0.6)';
+      rCtx.lineWidth = 1.2;
+      rCtx.beginPath();
+      rCtx.arc(cx, cy, thR, 0, Math.PI * 2);
+      rCtx.stroke();
+      rCtx.setLineDash([]);
+
+      // Core node
+      rCtx.fillStyle = isMotionActive ? '#ff6b78' : '#00ff9d';
+      rCtx.beginPath();
+      rCtx.arc(cx, cy, 4.5, 0, Math.PI * 2);
+      rCtx.fill();
+
+      // 2) Time-Series Chart
+      const cw = chartCanvas.getBoundingClientRect().width;
+      const ch = chartCanvas.getBoundingClientRect().height;
+      cCtx.clearRect(0, 0, cw, ch);
+
+      const scaleMax = Math.max(0.1, maxScale);
+      const mapY = (v) => ch - 8 - Math.min(1, v / scaleMax) * (ch - 16);
+
+      // Threshold line
+      const ty = mapY(sensitivity);
+      cCtx.setLineDash([4, 4]);
+      cCtx.strokeStyle = 'rgba(255, 176, 32, 0.65)';
+      cCtx.lineWidth = 1;
+      cCtx.beginPath();
+      cCtx.moveTo(0, ty);
+      cCtx.lineTo(cw, ty);
+      cCtx.stroke();
+      cCtx.setLineDash([]);
+
+      if (history.length > 1) {
+        const dx = cw / (MAX_HISTORY - 1);
+
+        // Raw jitter (subtle)
+        cCtx.strokeStyle = 'rgba(140, 156, 149, 0.35)';
+        cCtx.lineWidth = 1;
+        cCtx.beginPath();
+        history.forEach((p, idx) => {
+          const x = idx * dx;
+          const y = mapY(p.raw);
+          if (idx === 0) cCtx.moveTo(x, y);
+          else cCtx.lineTo(x, y);
+        });
+        cCtx.stroke();
+
+        // EMA jitter (main)
+        cCtx.strokeStyle = isMotionActive ? '#ff6b78' : '#00ff9d';
+        cCtx.lineWidth = 2;
+        cCtx.beginPath();
+        history.forEach((p, idx) => {
+          const x = idx * dx;
+          const y = mapY(p.ema);
+          if (idx === 0) cCtx.moveTo(x, y);
+          else cCtx.lineTo(x, y);
+        });
+        cCtx.stroke();
+      }
+
+      requestAnimationFrame(render);
+    }
+
+    appendLog('DrWalls Dashboard ready. Click "Connect ESP32" or "Demo Mode".', 'log-sys');
+    requestAnimationFrame(render);
+  </script>
+</body>
+</html>
